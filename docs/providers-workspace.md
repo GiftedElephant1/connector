@@ -10,7 +10,7 @@ Google requires your own OAuth application for this locally hosted connector. It
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and sign in.
 2. Use the project selector at the top to select a project, or click **New project**, enter a name, and click **Create**.
-3. Open **APIs & Services → Library**. Enable the APIs for the apps you plan to use: Google Sheets API, Google Docs API, Google Slides API, Gmail API, Google Drive API, Google Meet REST API, Google Chat API, Tasks API, and Admin SDK API for Voice audit reports.
+3. Open **APIs & Services → Library**. Enable the APIs for the apps you plan to use: Google Sheets API, Google Docs API, Google Slides API, Gmail API, Google Calendar API, Google Drive API, Google Meet REST API, Google Chat API, Tasks API, and Admin SDK API for Voice audit reports.
 4. Open **Google Auth Platform**. If prompted, click **Get started** and enter the app name, support email, audience, and contact email.
 5. Choose an **External** audience when connecting personal Google accounts or accounts outside your organization. In testing mode, add every account you intend to connect under **Audience → Test users**.
 6. Open Connector in your browser and open **Google Workspace**. Copy the Google callback URL shown there. If using the public connection address, first open that address and sign in there so Google returns to the same browser session.
@@ -65,6 +65,17 @@ The expanded grants below supplement the baseline scopes. Names without a full U
 A useful message for Grok Bot:
 
 > Refresh your Connector Workspace accounts and actions. Use the intended Google account and profile. Sheets now supports formulas, tabs, formatting, and batch updates; Drive supports binary uploads and Excel conversion. Read each action's current schema before using it. Report missing Google permissions, and verify the result after any authorized write.
+
+## Google Calendar
+
+Calendar starts off for every existing account and agent. You can add it without replacing your OAuth client, disconnecting an account or rotating an agent key.
+
+1. Enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) in your existing Google Cloud project. In **Google Auth Platform → Data Access**, add `https://www.googleapis.com/auth/calendar.events` for event access and `https://www.googleapis.com/auth/calendar.events.freebusy` for availability.
+2. Open **Google Workspace → Change connected apps** on the intended account. Select **Google Calendar**, choose **Continue to Google**, and approve both permissions along with the existing ones on that same account. Repeat only for accounts that need Calendar. If an added app would replace a saved permission with a narrower grant, Connector keeps the old connection and asks you to approve its existing permissions.
+3. In **AI agent access**, edit each intended profile. Check **Google Calendar** beneath the correct email address, review the default account, and save. This grants the profile Calendar reads and confirmed writes on calendars that Google makes accessible to that identity. Other profiles keep their existing permissions.
+4. Ask the agent to refresh `list_workspace_accounts`, then `list_workspace_actions` for `calendar` and the chosen `accountId`. Try checking availability first. The [Calendar action guide](pipeline.md#calendar-actions) includes a sample request.
+
+Calendar creates invitations and can generate a Google Meet link for an event using the Calendar API alone. The separate Meet app manages standalone spaces and conference records. Meet availability depends on the chosen calendar and the organizer’s Google settings. Google can notify guests about invitations, changes and cancellations, so verify the account, time zone and guest addresses before approving a write.
 
 ## Sheets formulas, tabs, and formatting
 
@@ -126,6 +137,7 @@ Rotate a profile key if you need a replacement; the previous key stops working i
 | Gmail | Search/read messages; draft/send messages; official user API requests for supported mailbox, label, attachment, message, and settings operations. Some settings require domain-wide delegation, which this user OAuth connection does not provide. |
 | Drive | Search metadata; download/upload/replace regular files up to 20 MiB; convert Excel to Sheets; export native documents up to 10 MiB; official JSON API requests for files, folders, permissions, shared drives, and other supported resources. |
 | Maps | Search public places and read place details using a separately configured Google Cloud project key. Personal saved places and Timeline are unavailable. |
+| Calendar | Check free/busy time, list and read events, create or reschedule events, invite guests, request Meet links and cancel events. |
 | Meet | Create meeting links; read spaces and conferences; official user API requests for supported meeting settings, conference participants, recordings, and transcripts. Availability depends on the account and Google subscription. |
 | Voice | Read Google Voice audit events as an authorized Workspace administrator. Personal calls, SMS, and voicemail are unavailable through the official API. |
 | Chat | List spaces/messages and send messages as the selected user; official user API requests for supported spaces, membership, messages, and related features. Requires an eligible account and configured Chat API; app-only/admin methods are not unlocked by user consent. |
@@ -133,7 +145,7 @@ Rotate a profile key if you need a replacement; the previous key stops working i
 
 Sheets, Docs, Slides, Gmail, Drive, Meet, Chat, and Tasks each expose `read-api` and `write-api` for documented operations under that app's fixed official API origin. These accept relative paths and JSON, not arbitrary external URLs or access to other Google services. All writes still require confirmation and a request ID. Large media uploads/exports use the dedicated Drive actions rather than the JSON API action. See [request examples and boundaries](pipeline.md#expanded-workspace-api-actions).
 
-Google permissions, account access, enabled APIs, quotas, and subscription requirements still apply. "Connected" confirms authorization, not every website feature or administrator capability. APIs that require a service account, domain-wide delegation, app-only authentication, or an administrator role remain subject to those requirements. Voice audit access requires administrator reporting privileges and does not control a personal Voice account. Calendar is not a separate Workspace app in this connector; creating a Meet space does not send Calendar invitations.
+Google permissions, account access, enabled APIs, quotas, and subscription requirements still apply. "Connected" confirms authorization, not every website feature or administrator capability. APIs that require a service account, domain-wide delegation, app-only authentication, or an administrator role remain subject to those requirements. Voice audit access requires administrator reporting privileges and does not control a personal Voice account. For event invitations, use Calendar. Creating a standalone Meet space leaves guests and calendars unchanged.
 
 ## Add a Maps project key
 

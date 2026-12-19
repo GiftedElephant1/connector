@@ -123,6 +123,9 @@ export function GoogleWorkspace({
   const [pending, setPending] = useState<PendingAction>(null);
   const confirmation = useRef<HTMLElement>(null);
   const id = useId();
+  const connectionAccount = data?.accounts.find(
+    (account) => account.id === connection?.accountId,
+  );
   const publicWorkspaceUrl = publicGoogleWorkspace(data?.google.callbackUrl, window.location.origin);
 
   const refresh = useCallback(async () => {
@@ -436,11 +439,11 @@ export function GoogleWorkspace({
                     <p>
                       Open APIs &amp; Services → Library. Search for and enable
                       Google Sheets API, Google Docs API, Google Slides API,
-                      Gmail API, Google Drive API, Google Meet API, Google Chat
-                      API, and Tasks API as needed. Voice reporting uses the
-                      Admin SDK API and requires a Google Workspace
-                      administrator; it cannot send texts or make calls. Maps
-                      has separate setup below.
+                      Gmail API, Google Drive API, Google Calendar API, Google
+                      Meet API, Google Chat API, and Tasks API as needed.
+                      Voice reporting uses the Admin SDK API and requires a
+                      Google Workspace administrator. It cannot send texts
+                      or make calls. Maps has separate setup below.
                     </p>
                   </li>
                   <li>
@@ -763,16 +766,14 @@ export function GoogleWorkspace({
                 aria-label="Choose Google apps"
               >
                 <h3>
-                  {connection.accountId
-                    ? `Connected apps for ${data.accounts.find((account) => account.id === connection.accountId)?.email}`
+                  {connectionAccount
+                    ? `Connected apps for ${connectionAccount.email}`
                     : "Choose apps for your next Google account"}
                 </h3>
                 <p className="setup-help">
-                  Select the apps you want this account to use, then approve
-                  their permissions on Google. You can choose a different set
-                  for each account. Removing an app from this selection does not
-                  revoke existing Google permissions; use agent access below to
-                  limit what each agent can use.
+                  {connectionAccount
+                    ? "Choose any apps to add. Previously requested apps stay selected when you update this account. To limit an agent’s access, edit its profile in step 3."
+                    : "Select the apps you want this account to use, then approve their permissions on Google. You can choose a different set for each account."}
                 </p>
                 <p className="setup-help">
                   Expanded actions use each app’s official API. Available features
@@ -787,9 +788,12 @@ export function GoogleWorkspace({
                     >
                       <input
                         type="checkbox"
+                        aria-labelledby={`${id}-app-${app.id}`}
+                        aria-describedby={`${id}-description-${app.id}`}
                         checked={connection.apps.includes(app.id)}
                         disabled={
-                          busy || !app.available || app.auth !== "oauth"
+                          busy || !app.available || app.auth !== "oauth" ||
+                          connectionAccount?.requestedApps.includes(app.id)
                         }
                         onChange={(event) =>
                           setConnection({
@@ -803,8 +807,8 @@ export function GoogleWorkspace({
                         }
                       />
                       <span>
-                        <strong>{app.name}</strong>
-                        <small>
+                        <strong id={`${id}-app-${app.id}`}>{app.name}</strong>
+                        <small id={`${id}-description-${app.id}`}>
                           {app.description}
                           {app.auth === "api_key"
                             ? " Connect its project key after adding your account."
@@ -817,11 +821,28 @@ export function GoogleWorkspace({
                     </label>
                   ))}
                 </div>
+                {connection.apps.includes("calendar") && (
+                  <p className="setup-notice">
+                    Enable the{" "}
+                    <a
+                      href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Google Calendar API
+                    </a>{" "}
+                    in your existing Google Cloud project. Calendar sends
+                    guest invitations and automatically requests a Google Meet
+                    link for new events where supported. The separate Meet app
+                    is optional. After sign-in, select Calendar for each agent
+                    that needs it in step 3.
+                  </p>
+                )}
                 <details className="setup-advanced">
                   <summary>View requested Google permissions</summary>
                   <p className="setup-help">
-                    Google displays these permissions during sign-in. Select
-                    only the apps you need.
+                    Google displays these permissions during sign-in.
+                    {connectionAccount && " To add apps, approve your existing permissions along with the new ones."}
                   </p>
                   <ul className="workspace-scopes">
                     {[
@@ -1005,6 +1026,13 @@ export function GoogleWorkspace({
                   use. Leave every app unchecked to keep an account out of this
                   agent’s access.
                 </p>
+                {data.accounts.some((account) => account.apps.includes("calendar")) && (
+                  <p className="setup-help">
+                    Calendar access lets this agent check availability and read
+                    events. The agent must confirm requests to create, edit or
+                    cancel events and send invitations.
+                  </p>
+                )}
                 {data.accounts.map((account) => (
                   <fieldset
                     className="workspace-permissions"

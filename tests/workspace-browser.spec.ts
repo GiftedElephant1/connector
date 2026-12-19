@@ -439,6 +439,86 @@ test("Google sign-in shows progress and an inline failure, then retries the sele
   expect(snapshot.accounts).toEqual(accountsBefore);
 });
 
+test("Calendar consent and agent access are separate for each Google account", async ({ page }) => {
+  const { snapshot, writes } = await mockWorkspace(page);
+  const [work, personal] = snapshot.accounts;
+  personal.apps.push("calendar");
+  personal.requestedApps.push("calendar");
+  snapshot.profiles.push({
+    id: "scheduler",
+    name: "Scheduler",
+    bindings: [{ accountId: work.id, apps: ["sheets"] }],
+    defaultAccountId: work.id,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }, {
+    id: "personal-agent",
+    name: "Personal",
+    bindings: [{ accountId: personal.id, apps: ["tasks", "calendar"] }],
+    defaultAccountId: personal.id,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const profilesBefore = structuredClone(snapshot.profiles);
+  const personalBefore = structuredClone(personal);
+  await openWorkspace(page);
+  const agent = page.getByRole("article", { name: "Scheduler access" });
+  const permissions = page.getByRole("form", { name: "AI agent permissions" });
+  const workCalendar = permissions.getByRole("group", { name: work.email }).getByLabel("Google Calendar");
+  const personalCalendar = permissions.getByRole("group", { name: personal.email }).getByLabel("Google Calendar");
+  await agent.getByRole("button", { name: "Edit access" }).click();
+  await expect(workCalendar).toBeDisabled();
+  await expect(personalCalendar).toBeEnabled();
+  await expect(personalCalendar).not.toBeChecked();
+  await permissions.getByRole("button", { name: "Cancel agent setup" }).click();
+
+  const account = page.getByRole("article", { name: work.email });
+  await account.getByRole("button", { name: "Change connected apps" }).click();
+  const chooser = page.getByRole("form", { name: "Choose Google apps" });
+  const calendar = chooser.getByLabel("Google Calendar", { exact: true });
+  await expect(calendar).not.toBeChecked();
+  await expect(chooser.getByLabel("Gmail")).toBeChecked();
+  await expect(chooser.getByLabel("Gmail")).toBeDisabled();
+  await chooser.getByText("View requested Google permissions").click();
+  await expect(chooser.getByText(/googleapis\.com\/auth\/calendar\./)).toHaveCount(0);
+  await calendar.check();
+  await expect(chooser.getByLabel("Google Meet", { exact: true })).not.toBeChecked();
+  await expect(chooser.getByRole("link", { name: "Google Calendar API" })).toBeVisible();
+  for (const scope of ["calendar.events", "calendar.events.freebusy"]) {
+    await expect(chooser.getByText(`https://www.googleapis.com/auth/${scope}`, { exact: true })).toBeVisible();
+  }
+  await chooser.getByRole("button", { name: "Continue to Google" }).click();
+  await expect(chooser.getByRole("alert")).toBeVisible();
+  expect(writes).toEqual([{
+    method: "POST", path: "/api/workspace/google/start",
+    body: { accountId: work.id, apps: [...work.requestedApps, "calendar"] },
+  }]);
+  expect(snapshot.profiles).toEqual(profilesBefore);
+
+  // Simulate returning after Google approved Calendar for the work account.
+  work.apps.push("calendar");
+  work.requestedApps.push("calendar");
+  await page.reload();
+  await page.getByRole("button", { name: "Google Workspace", exact: true }).click();
+  await expect(account).toContainText("Google Calendar");
+  await expect(agent).not.toContainText("Google Calendar");
+  await agent.getByRole("button", { name: "Edit access" }).click();
+  await expect(workCalendar).not.toBeChecked();
+  await workCalendar.check();
+  await expect(personalCalendar).not.toBeChecked();
+  await permissions.getByRole("button", { name: "Save agent access" }).click();
+  await expect(agent).toContainText("Google Sheets, Google Calendar");
+  expect(writes.slice(1)).toEqual([{
+    method: "PUT", path: "/api/workspace/profiles/scheduler",
+    body: {
+      name: "Scheduler", defaultAccountId: work.id,
+      bindings: [{ accountId: work.id, apps: ["sheets", "calendar"] }],
+    },
+  }]);
+  expect(snapshot.profiles[1]).toEqual(profilesBefore[1]);
+  expect(personal).toEqual(personalBefore);
+});
+
 test("existing Drive accounts can approve downloads without replacing their account or agent access", async ({ page }) => {
   const { snapshot, writes } = await mockWorkspace(page);
   snapshot.profiles.push({

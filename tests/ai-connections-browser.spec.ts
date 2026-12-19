@@ -60,6 +60,9 @@ test("AI setup targets Grok Bot, exposes no developer key prompt, and never clai
   expect(setupMessage).toContain("MCP OAuth tokens work only at /mcp, not at the REST API");
   expect(setupMessage).toContain(`MCP server URL: ${url}`);
   expect(setupMessage).toContain("list_connections");
+  expect(setupMessage).toContain('app="calendar"');
+  expect(setupMessage).toContain("check-availability");
+  expect(setupMessage).toContain("get-event");
   expect(setupMessage).toContain("browser_open, browser_snapshot, browser_sign_in");
   expect(setupMessage).toContain("all accessible vaults without individual credential links");
   expect(setupMessage).toContain("separate browser window on my PC");

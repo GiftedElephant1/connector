@@ -109,9 +109,45 @@ Workspace access exposes three tools: `list_workspace_accounts`, `list_workspace
 
 Legacy profile keys remain supported. Copy a profile's key and the same `/mcp` URL into a separate key-authenticated connector entry. A profile key cannot invoke standard platform tools, scheduling endpoints, or the optional server-side xAI API client endpoint. The general key cannot invoke Workspace tools. For key-only MCP clients using both, retain two connector entries. REST clients use the appropriate key for each request. Profile edits apply to both OAuth and key access; deleting a profile invalidates keys and OAuth grants that depended on it, including standard access within a combined grant. Rotating its API key invalidates that key, while OAuth grants are revoked separately in **AI connections**.
 
-Workspace writes require `confirmed: true` and a `requestId`, using the same retry rules as other writes. Their encrypted receipts are kept separately from the general scheduled-job list. Workspace actions are immediate; native task due dates and meeting-space creation are supported where listed, but generic Workspace scheduling is not provided.
+Workspace writes require `confirmed: true` and a `requestId`, using the same retry rules as other writes. Their encrypted receipts are kept separately from the general scheduled-job list. Workspace actions run immediately. A Calendar event can have a future start time. Create it directly with Calendar instead of using the publication scheduler.
 
 See [Workspace setup](providers-workspace.md) for Google scopes, app approvals, Maps project keys, and the Voice administrator-report limitation.
+
+### Calendar actions
+
+Use [Calendar setup](providers-workspace.md#google-calendar) to enable the app. Call `list_workspace_actions` with `app="calendar"` and the selected `accountId`. That ID selects a Google identity. The optional `values.calendarId` selects a calendar accessible to that identity and defaults to `primary`. Keep both IDs consistent when reading or updating an event.
+
+For example, call `run_workspace_action` to check whether the primary calendar and a shared calendar are free together.
+
+```json
+{
+  "app": "calendar",
+  "action": "check-availability",
+  "accountId": "ACCOUNT_ID_FROM_DISCOVERY",
+  "values": {
+    "start": "2027-04-05T09:00:00-04:00",
+    "end": "2027-04-05T09:30:00-04:00",
+    "timeZone": "America/New_York",
+    "calendarIds": "team@example.com"
+  }
+}
+```
+
+The REST equivalent is `POST /api/v1/workspace/actions/calendar/check-availability` with `accountId` and `values` in the body. For writes include `confirmed: true` and a unique `requestId` at the top level. Use string values inside `values`.
+
+| Action | Inputs and behavior |
+| --- | --- |
+| `check-availability` | Supply `start` and `end`. Optionally include comma-separated additional `calendarIds` for up to 50 calendars in total. Results distinguish busy intervals from calendars free for the whole window. An error or missing result leaves availability unknown. This check does not reserve a time. |
+| `list-events` | Search a window with `start`, `end` and optional `query`. Follow `nextPageToken` with `pageToken`. Use the returned `eventId` for a specific occurrence of a repeating event. |
+| `get-event` | Supply `eventId` to verify the event, guests or Meet link. Check `organizerSelf`, `isSeries` and `recurringEventId` before changing or cancelling an event. |
+| `create-event` | Supply `title`, `start` and `end`. Optional fields include `description`, `location` and comma-separated `attendees` email addresses. Google receives a new Meet request by default. Set `addMeet` to `"false"` to skip it. |
+| `update-event` | Supply `eventId` and the changes. Omitted details and existing guests stay intact. Send both times when rescheduling. Only set `addMeet` to `"true"` to request a new conference. |
+| `invite-attendees` | Supply `eventId` and comma-separated `attendees` to add guests. Connector reads the current guest list and preserves existing responses. If the event changed concurrently, read it again before approving another attempt. |
+| `cancel-event` | Supply `eventId` on the organizer’s calendar to cancel the event. Removing a guest’s copy may only affect that guest. Check the target occurrence or series before cancellation. |
+
+Use RFC 3339 times with an explicit offset or `Z`. An optional IANA `timeZone` can identify the local zone. For an all-day event, use two `YYYY-MM-DD` dates with an exclusive end date. For example, April 5 alone starts on `2027-04-05` and ends on `2027-04-06`.
+
+Writes ask Google to notify guests with `sendUpdates=all`. Acceptance by Calendar does not confirm email delivery. Check `meetStatus` and `meetLink` separately from event creation. If Google is still generating the conference, use `get-event` with the returned `eventId`. If Meet fails, check the existing event and calendar eligibility before requesting a new link. Replaying a successful write returns its original receipt and cannot refresh a pending link.
 
 ### Expanded Workspace API actions
 
@@ -151,7 +187,7 @@ For example, this `run_workspace_action` call formats existing text in a Google 
 }
 ```
 
-The actions use the selected user's identity. They do not add service-account impersonation or domain-wide delegation. Gmail settings that require delegation, Chat app-only/admin-only/import-mode APIs, joining Meet calls, Calendar invitations, personal Google Voice calls/messages, and Maps personal saved places remain outside this connection. Account roles, subscriptions, and enabled APIs still apply.
+The actions use the selected user's identity. They do not add service-account impersonation or domain-wide delegation. Gmail settings that require delegation, Chat app-only/admin-only/import-mode APIs, joining Meet calls, personal Google Voice calls/messages, and Maps personal saved places remain outside this connection. Account roles, subscriptions, and enabled APIs still apply.
 
 ### Calculate Sheets formulas
 

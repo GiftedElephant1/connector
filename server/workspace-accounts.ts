@@ -179,6 +179,18 @@ export class WorkspaceAccounts {
     if (!previousAccount && existingAccounts.length >= MAX_ACCOUNTS) throw new ProviderError(`You can connect up to ${MAX_ACCOUNTS} Google accounts. Remove an unused account first.`);
     const previousCredential = this.store.credential(connectionId(id));
     const sameClient = previousCredential?.fields?.googleClientId === clientId;
+    // A new-app flow (including "Add Google account" with an existing identity)
+    // must not replace a working connection with a narrower token. Never merge
+    // grants from different tokens. Refresh still records actual scope reductions.
+    if (previousAccount) {
+      const enabled = this.publicAccount(previousAccount).apps;
+      const adding = flow.apps.some(id => !enabled.includes(id));
+      const stale = previousAccount.requestedApps.some(id => !flow.apps.includes(id));
+      const lost = (adding || stale) && workspaceApps.find(app => previousAccount.requestedApps.includes(app.id) &&
+        [...app.scopes, ...(app.additionalScopes || [])].some(scope =>
+          hasGoogleScope(previousAccount.scopes, scope) && !hasGoogleScope(scopes, scope)));
+      if (lost) throw new ProviderError(`Google did not confirm the existing ${lost.name} permissions. The saved connection was kept. Choose Change connected apps on that account and approve its existing permissions along with the new app.`, 409);
+    }
     // Never reuse a refresh token from a different Google subject or OAuth client.
     if (!credential.refreshToken && sameClient && previousCredential?.refreshToken) credential.refreshToken = previousCredential.refreshToken;
     if (!credential.refreshToken) throw new ProviderError('Google did not grant offline access. Connect again and approve the requested permissions.');
@@ -186,7 +198,7 @@ export class WorkspaceAccounts {
     const account: StoredAccount = { id, email: identity.email, name: typeof identity.name === 'string' ? identity.name.slice(0, 160) : identity.email,
       requestedApps: [...new Set([...(previousAccount?.requestedApps || []), ...flow.apps])], scopes, connectedAt: previousAccount?.connectedAt || new Date().toISOString() };
     this.store.save(connectionId(id), credential, { accountId: id, accountName: identity.email, resources: [] });
-    this.store.writeSetting(ACCOUNTS, [...existingAccounts.filter(item => item.id !== id), account]);
+    this.store.writeSetting(ACCOUNTS, previousAccount ? existingAccounts.map(item => item.id === id ? account : item) : [...existingAccounts, account]);
     return this.publicAccount(account);
   }
 

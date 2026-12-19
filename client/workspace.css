@@ -118,11 +118,16 @@
   background: white;
   cursor: pointer;
 }
+.setup-form label.workspace-app-option:has(input:checked:enabled) {
+  border-color: #7eb69a;
+}
 .setup-form .workspace-app-option input,
 .setup-form .workspace-permissions input {
   width: 17px;
   height: 17px;
   min-width: 17px;
+  min-height: 17px;
+  padding: 0;
   margin: 3px 0 0;
   accent-color: #237654;
 }
@@ -140,6 +145,7 @@
   margin-top: 5px;
 }
 .workspace-app-option.unavailable,
+.workspace-app-option:has(input:disabled),
 .workspace-permission-grid .unavailable {
   color: #748177;
   cursor: default;
@@ -227,7 +233,8 @@
   border-top: 1px solid #e0e7e1;
   padding-top: 18px;
 }
-.workspace-maps > a {
+.workspace-maps > a,
+.workspace-editor .setup-notice a {
   font-size: 13px;
   text-decoration: underline;
   color: #256548;

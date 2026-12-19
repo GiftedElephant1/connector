@@ -5,6 +5,7 @@ import { isObject } from './provider-http';
 import { ProviderError, type Credential } from './provider-types';
 import { downloadDriveFile } from './workspace-drive-download';
 import { workspaceSheetsActions } from './workspace-sheets';
+import { workspaceCalendarActions } from './workspace-calendar';
 import { workspaceDriveFileActions } from './workspace-drive-files';
 import { workspaceApiActions } from './workspace-api';
 import { expandedWorkspaceScopes } from './workspace-permissions';
@@ -27,6 +28,7 @@ export const workspaceApps: WorkspaceApp[] = [
   { id: 'docs', name: 'Google Docs', description: 'Read and edit document structure, text, formatting, tables, tabs, and images through the Google Docs API.', available: true, auth: 'oauth', scopes: [scope('documents')], docsUrl: 'https://developers.google.com/workspace/docs/api/reference/rest' },
   { id: 'slides', name: 'Google Slides', description: 'Create and edit presentations, slides, formatting, shapes, tables, images, and layouts through the Google Slides API.', available: true, auth: 'oauth', scopes: [scope('presentations')], docsUrl: 'https://developers.google.com/workspace/slides/api/reference/rest' },
   { id: 'gmail', name: 'Gmail', description: 'Read and manage mail, MIME messages and attachments, labels, drafts, and supported mailbox settings. Administrator delegation is not included.', available: true, auth: 'oauth', scopes: [scope('gmail.readonly'), scope('gmail.compose')], additionalScopes: expandedWorkspaceScopes.gmail, docsUrl: 'https://developers.google.com/workspace/gmail/api/reference/rest' },
+  { id: 'calendar', name: 'Google Calendar', description: 'Check availability, read events, create, edit and cancel events, invite guests and generate Meet links automatically. Google can notify guests when you make changes.', available: true, auth: 'oauth', scopes: [scope('calendar.events'), scope('calendar.events.freebusy')], docsUrl: 'https://developers.google.com/workspace/calendar/api/v3/reference' },
   { id: 'drive', name: 'Google Drive', description: 'Read, upload, download, convert, export, and manage Drive files and sharing. Uploads and downloads support files up to 20 MiB; Google document exports up to 10 MiB. Update permissions for existing-file changes.', available: true, auth: 'oauth', scopes: [scope('drive.metadata.readonly'), scope('drive.file')], additionalScopes: expandedWorkspaceScopes.drive, docsUrl: 'https://developers.google.com/workspace/drive/api/reference/rest/v3' },
   { id: 'maps', name: 'Google Maps', description: 'Read-only Places integration: search public places and read their details using a billing-enabled Google Cloud project key. Personal saved places and Timeline are not available. The Places API does not offer writes to these account features.', available: true, auth: 'api_key', scopes: [], docsUrl: 'https://developers.google.com/maps/documentation/places/web-service/overview' },
   { id: 'meet', name: 'Google Meet', description: 'Create and configure meeting spaces, end conferences, and read accessible participants, recording metadata, and transcripts. Requires an eligible Google Workspace account; Calendar invitations are separate.', available: true, auth: 'oauth', scopes: [scope('meetings.space.created'), scope('meetings.space.readonly')], additionalScopes: expandedWorkspaceScopes.meet, docsUrl: 'https://developers.google.com/workspace/meet/api/reference/rest' },
@@ -147,6 +149,7 @@ const driveFields = 'id,name,mimeType,modifiedTime,webViewLink,parents';
 
 export const workspaceActions: ActionAdapter[] = [
   ...workspaceSheetsActions,
+  ...workspaceCalendarActions,
   adapter('docs', 'read-document', 'Read document', 'read', 'Read document title and up to 60,000 characters of text, including tabs. Images and formatting are omitted.', [documentField], async (credential, values) => {
     const body = await request('docs', `/documents/${id(values, 'documentId')}?includeTabsContent=true`, credential);
     return { summary: 'Read document text (up to 60,000 characters).', items: [{ documentId: string(body.documentId), title: string(body.title), text: documentText(body) }] };

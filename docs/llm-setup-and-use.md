@@ -95,6 +95,8 @@ Importing OAuth application credentials does not sign in an account: follow the 
 
 Use explicit `accountId` values from discovery when multiple accounts are available. External Google apps in Testing may receive seven-day refresh tokens for the relevant scopes; repeatedly reconnecting is not a permanent fix for a provider publishing-status restriction.
 
+For [Google Calendar](providers-workspace.md#google-calendar), enable the Calendar API in the existing project, choose **Change connected apps → Google Calendar** on the intended account, approve access and assign Calendar in the agent profile. Discover `app="calendar"` actions for that `accountId`. Use `check-availability` for free/busy time and `list-events` or `get-event` for the exact event ID. Confirm the organizer account, date, time zone and guests before writes. New events request Meet automatically. If the link is pending, check the returned event with `get-event` to avoid duplicate bookings. See [Calendar actions](pipeline.md#calendar-actions).
+
 When switching to a different Google account, use **Connect Google account** and Google's **Use another account**, then edit the existing AI profile's account/app bindings and default. Keep its profile key and existing AI authorization; verify the resulting account list with that credential. Existing-account reauthorization deliberately rejects a different Google subject. A renamed address on the same subject updates the saved email and keeps the stable account identity; an alias is not proof of a separate account. Do not replace developer-app credentials or reset other connections merely to change the connected email.
 
 ## 4. Connect the AI that will call Connector

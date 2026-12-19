@@ -451,3 +451,76 @@ test('a refresh started before reset cannot replace a freshly reconnected accoun
   assert.equal((await f.service.getCredential(first.id)).accessToken, 'access-private-first');
   assert.equal(f.store.connection(`google-workspace:${first.id}`)?.status, 'connected');
 });
+
+test('adding Calendar preserves existing connections, settings, agent keys and grants without opting in agents', async t => {
+  const f = fixture(t);
+  const first = await connect(f, 'work', ['sheets']);
+  const other = await connect(f, 'personal', ['docs']);
+  f.service.saveMapsKey(first.id, 'saved-maps-key');
+  f.store.writeSetting('provider-overrides', google);
+  const agent = f.service.createProfile({ name: 'Work', defaultAccountId: first.id, bindings: [
+    { accountId: first.id, apps: ['sheets', 'maps'] }, { accountId: other.id, apps: ['docs'] },
+  ] });
+  const accounts = f.service.listAccounts();
+  const credentials = [first, other].map(account => f.store.credential(`google-workspace:${account.id}`));
+  const start = () => new URL(f.service.startOAuth(f.session, ['calendar'], first.id).url);
+  const url = start();
+  assert.equal(url.searchParams.get('login_hint'), first.email);
+  assert.equal(url.searchParams.get('scope'), scopesFor('sheets') + ' https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.events.freebusy');
+
+  // Google returns a Calendar token without the old Sheets permission.
+  oauthResponse('work', ['calendar'], 'replacement-refresh');
+  await assert.rejects(f.service.finishOAuth(f.session, { state: url.searchParams.get('state'), code: 'incomplete' }), /existing Google Sheets/);
+  assert.deepEqual(f.service.listAccounts(), accounts);
+  assert.deepEqual(f.store.credential(`google-workspace:${first.id}`), credentials[0]);
+
+  const partial = start();
+  oauthResponse('work', [], '', scopesFor('sheets') + ' https://www.googleapis.com/auth/calendar.events');
+  const incomplete = await f.service.finishOAuth(f.session, { state: partial.searchParams.get('state'), code: 'partial' });
+  assert.deepEqual(incomplete.missingApps, ['calendar']);
+  // Calendar has already been requested, but a retry must protect Sheets too.
+  const narrowRetry = start();
+  oauthResponse('work', ['calendar'], 'replacement-refresh');
+  await assert.rejects(f.service.finishOAuth(f.session, { state: narrowRetry.searchParams.get('state'), code: 'narrow' }), /existing Google Sheets/);
+  assert.deepEqual(f.service.listAccounts(), [incomplete, other]);
+
+  const retry = start();
+  oauthResponse('work', ['sheets', 'calendar'], '');
+  const updated = await f.service.finishOAuth(f.session, { state: retry.searchParams.get('state'), code: 'granted' });
+  assert.equal(updated.id, first.id);
+  assert.equal(updated.connectedAt, first.connectedAt);
+  assert.deepEqual(updated.apps, ['sheets', 'calendar', 'maps']);
+  assert.deepEqual(f.service.listAccounts(), [updated, other]);
+  assert.deepEqual(f.store.credential(`google-workspace:${other.id}`), credentials[1]);
+  assert.equal((await f.service.getCredential(first.id)).refreshToken, credentials[0]?.refreshToken);
+  assert.equal((await f.service.getCredential(first.id, 'maps')).fields?.mapsApiKey, 'saved-maps-key');
+  assert.deepEqual(f.store.readSetting('provider-overrides'), google);
+  assert.deepEqual(f.service.resolveAgentKey(agent.apiKey), agent.profile);
+  assert.equal(f.service.authorize(agent.profile.id, 'sheets').id, first.id);
+  assert.throws(() => f.service.authorize(agent.profile.id, 'calendar'), /not allowed/);
+  assert.throws(() => f.service.createProfile({ name: 'Other', bindings: [{ accountId: other.id, apps: ['calendar'] }] }), /Authorize/);
+});
+
+test('Calendar requires both event and availability permissions and accepts a full Calendar grant only on selected accounts', async t => {
+  const f = fixture(t);
+  const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
+  const required = [scope('calendar.events'), scope('calendar.events.freebusy')];
+  for (const [index, granted] of [required[0], required[1], scope('calendar.readonly'), scope('calendar')].entries()) {
+    const url = new URL(f.service.startOAuth(f.session, ['calendar']).url);
+    assert.equal(url.searchParams.get('scope'), ['openid', 'email', ...required].join(' '));
+    oauthResponse(`test${index}`, [], 'offline-token', granted);
+    const account = await f.service.finishOAuth(f.session, { state: url.searchParams.get('state'), code: 'code' });
+    if (granted === scope('calendar')) {
+      assert.deepEqual(account.apps, ['calendar']);
+      assert.deepEqual(account.missingPermissions, []);
+    } else {
+      assert.deepEqual(account.apps, []);
+      assert.deepEqual(account.missingPermissions, [{ app: 'calendar', scopes: [required[index === 0 ? 1 : 0]] }]);
+      assert.throws(() => f.service.createProfile({ name: 'Calendar agent', bindings: [{ accountId: account.id, apps: ['calendar'] }] }), /Authorize/);
+    }
+  }
+  const url = new URL(f.service.startOAuth(f.session, ['sheets']).url);
+  oauthResponse('sheets-only', [], 'offline-token', scopesFor('sheets') + ' ' + scope('calendar'));
+  const account = await f.service.finishOAuth(f.session, { state: url.searchParams.get('state'), code: 'code' });
+  assert.deepEqual(account.apps, ['sheets']);
+});

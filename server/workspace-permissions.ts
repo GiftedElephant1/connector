@@ -3,6 +3,8 @@
  */
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 const implications: Record<string, readonly string[]> = {
+  [scope('calendar')]: ['calendar.events', 'calendar.events.freebusy'].map(scope),
+  [scope('calendar.readonly')]: [scope('calendar.events.freebusy')],
   [scope('drive')]: ['drive.file', 'drive.readonly', 'drive.metadata', 'drive.metadata.readonly'].map(scope),
   [scope('drive.readonly')]: [scope('drive.metadata.readonly')],
   [scope('drive.metadata')]: [scope('drive.metadata.readonly')],

@@ -35,5 +35,6 @@ export interface ActionAdapter {
   definition: ActionDefinition;
   /** Additional Google permissions for this action, checked by the Workspace pipeline. */
   requiredScopes?: readonly string[];
-  execute: (credential: Credential, values: ActionValues, env: NodeJS.ProcessEnv) => Promise<ActionResult>;
+  /** Workspace adapters recheck permission before any follow-up request after an await. */
+  execute: (credential: Credential, values: ActionValues, env: NodeJS.ProcessEnv, assertCurrent?: () => void) => Promise<ActionResult>;
 }

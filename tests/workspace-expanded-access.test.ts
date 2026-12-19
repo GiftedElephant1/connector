@@ -239,3 +239,88 @@ test('Excel bytes above the old text limit pass REST upload validation without r
   assert.throws(() => validateValues(imageOnly, { file: `data:${mimeType};base64,UEsDBA==` }), /video or image/i);
   assert.doesNotThrow(() => validateValues(imageOnly, { file: 'data:image/png;base64,iVBORw==' }));
 });
+
+function calendarProfile(f: ReturnType<typeof fixture>) {
+  const accounts = f.store.readSetting<StoredAccount[]>('workspace.accounts.v1')!;
+  f.store.writeSetting('workspace.accounts.v1', accounts.map(account => ({
+    ...account, requestedApps: [...account.requestedApps, 'calendar'], scopes: [...account.scopes, ...baselineScopes(['calendar'])],
+  })));
+  return f.accounts.createProfile({ name: 'Scheduler', bindings: [
+    { accountId: 'work', apps: ['calendar'] }, { accountId: 'personal', apps: ['calendar'] },
+  ] });
+}
+
+test('Calendar REST and MCP discovery, account routing, confirmation and replay use the current agent permissions', async t => {
+  const f = await httpFixture(t);
+  const agent = calendarProfile(f);
+  const path = '/api/v1/workspace/actions/calendar';
+  const window = { start: '2027-04-05T09:00:00-04:00', end: '2027-04-05T09:30:00-04:00' };
+  const calls: { method: string | undefined; token: string | null }[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ method: init?.method, token: new Headers(init?.headers).get('authorization') });
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/freeBusy')) return Response.json({ calendars: { primary: { busy: [] } } });
+    assert.equal(url.pathname, '/calendar/v3/calendars/primary/events');
+    assert.equal(url.searchParams.get('sendUpdates'), 'all');
+    assert.equal(url.searchParams.get('conferenceDataVersion'), '1');
+    const body = JSON.parse(String(init?.body));
+    assert.deepEqual(body.attendees, [{ email: 'guest@example.com' }]);
+    assert.equal(body.conferenceData.createRequest.conferenceSolutionKey.type, 'hangoutsMeet');
+    return Response.json({ ...body, id: 'event123', hangoutLink: 'https://meet.google.com/abc-defg-hij' });
+  });
+  assert.equal((await f.api(agent.apiKey, path)).status, 409);
+  assert.equal((await f.api(f.grok.apiKey, path + '?accountId=work')).status, 403);
+  const discovery = await (await f.api(agent.apiKey, path + '?accountId=personal')).json() as { actions: { id: string; kind: string }[] };
+  assert.deepEqual(discovery.actions.filter(a => a.kind === 'write').map(a => a.id).sort(), ['cancel-event', 'create-event', 'invite-attendees', 'update-event']);
+  assert.deepEqual(discovery.actions.filter(a => a.kind === 'read').map(a => a.id).sort(), ['check-availability', 'get-event', 'list-events']);
+  const denied = await (await f.rpc(agent.apiKey, 'run_workspace_action', { app: 'calendar', action: 'check-availability', values: window, accountId: 'hidden' })).json() as { result: { isError: boolean } };
+  assert.equal(denied.result.isError, true);
+  const write = { accountId: 'personal', requestId: 'calendar-create-1', values: { ...window, title: 'Review', attendees: 'guest@example.com' } };
+  assert.equal((await f.api(agent.apiKey, path + '/create-event', write)).status, 409);
+  assert.equal((await f.api(agent.apiKey, path + '/cancel-event', { accountId: 'work', values: { eventId: 'event123' }, confirmed: true })).status, 400);
+  assert.equal(calls.length, 0);
+
+  assert.equal((await f.api(agent.apiKey, path + '/check-availability', { accountId: 'work', values: window })).status, 200);
+  const approved = { ...write, confirmed: true };
+  const create = await f.api(agent.apiKey, path + '/create-event', approved);
+  assert.equal(create.status, 200);
+  const result = await create.json() as RunResult;
+  assert.equal(result.receipt?.status, 'succeeded');
+  assert.equal(result.result.items?.[0].meetLink, 'https://meet.google.com/abc-defg-hij');
+  const replay = await (await f.rpc(agent.apiKey, 'run_workspace_action', { ...approved, app: 'calendar', action: 'create-event' })).json() as { result: { structuredContent: RunResult } };
+  assert.deepEqual(replay.result.structuredContent, result);
+  assert.equal((await f.api(agent.apiKey, path + '/create-event', { ...approved, accountId: 'work' })).status, 409);
+  f.accounts.updateProfile(agent.profile.id, { name: 'Scheduler', bindings: [{ accountId: 'work', apps: ['calendar'] }] });
+  assert.equal((await f.api(agent.apiKey, path + '/create-event', approved)).status, 403);
+  assert.deepEqual(calls, [{ method: 'POST', token: 'Bearer private-access-work' }, { method: 'POST', token: 'Bearer private-access-personal' }]);
+});
+
+test('revoking Calendar while reading the guest list stops an invitation before the write', async t => {
+  const f = fixture(t);
+  const agent = calendarProfile(f);
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_input: string | URL | Request, init?: RequestInit) => {
+    calls.push(init?.method ?? 'GET');
+    f.accounts.updateProfile(agent.profile.id, { name: 'Scheduler', bindings: [] });
+    return Response.json({ id: 'event123', etag: '"version1"', attendees: [{ email: 'one@example.com' }] });
+  });
+  await assert.rejects(f.pipeline.run(agent.profile.id, 'calendar', 'invite-attendees', { eventId: 'event123', attendees: 'two@example.com' }, true, 'calendar-invite-1', 'work'),
+    (error: unknown) => error instanceof ProviderError && error.status === 403);
+  assert.deepEqual(calls, ['GET']);
+});
+
+test('Calendar scope loss on refresh prevents cancellation and leaves other accounts available', async t => {
+  const f = fixture(t);
+  const agent = calendarProfile(f);
+  const credential = f.store.credential('google-workspace:work')!;
+  f.store.updateCredential('google-workspace:work', { ...credential, expiresAt: 1 });
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    calls.push(String(input));
+    return Response.json({ access_token: 'narrowed', expires_in: 3600, scope: [...expandedScopes(), scope('calendar.events.freebusy')].join(' ') });
+  });
+  await assert.rejects(f.pipeline.run(agent.profile.id, 'calendar', 'cancel-event', { eventId: 'event123' }, true, 'calendar-cancel-1', 'work'),
+    (error: unknown) => error instanceof ProviderError && error.status === 403);
+  assert.deepEqual(calls, ['https://oauth2.googleapis.com/token']);
+  assert.deepEqual(f.pipeline.accounts(agent.profile.id).map(account => account.id), ['personal']);
+});

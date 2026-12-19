@@ -221,6 +221,10 @@ try {
   for (const provider of visibleProviderIds) assert.equal(connections.connections.find(item => item.provider === provider)?.status, 'connected');
   assert.equal(connections.connections.some(item => item.provider === 'plaid'), false, 'Retired Plaid must not be exposed to existing agent keys.');
   assert.deepEqual((await getJson('/api/v1/jobs', { authorization })).jobs, [expectedJob]);
+  const workspace = await getJson('/api/workspace', { cookie });
+  assert.ok(workspace.apps.some(app => app.id === 'calendar' && app.available));
+  assert.deepEqual(workspace.accounts[0].requestedApps, ['sheets'], 'New apps stay opt-in on existing accounts.');
+  assert.deepEqual(workspace.profiles[0].bindings[0].apps, ['sheets']);
   const workspaceAccounts = await getJson('/api/v1/workspace/accounts', { authorization: `Bearer ${agent.apiKey}` });
   assert.equal(workspaceAccounts.accounts[0].email, googleAccounts[0].email, 'The existing Workspace agent key must still work.');
   assert.deepEqual(workspaceAccounts.accounts[0].apps, ['sheets']);

@@ -32,7 +32,7 @@ function mock(body: unknown, inspect: (url: URL, init?: RequestInit) => void = (
 }
 
 test('catalog gives each requested app its own actions, consent scopes and honest Maps/Voice limits', () => {
-  assert.deepEqual(workspaceApps.map((app) => app.id).sort(), ['chat', 'docs', 'drive', 'gmail', 'maps', 'meet', 'sheets', 'slides', 'tasks', 'voice']);
+  assert.deepEqual(workspaceApps.map((app) => app.id).sort(), ['calendar', 'chat', 'docs', 'drive', 'gmail', 'maps', 'meet', 'sheets', 'slides', 'tasks', 'voice']);
   for (const app of workspaceApps) {
     assert.ok(listWorkspaceActions(app.id).length);
     assert.ok(app.docsUrl.startsWith('https://developers.google.com/'));

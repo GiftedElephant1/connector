@@ -66,23 +66,20 @@ export class WorkspacePipeline {
     this.service.assertActionScopes(account.id, app, adapter.requiredScopes);
     // Refresh can wait on a network request. Re-read grants and the caller key
     // afterward so a dashboard revocation cannot race an outgoing action.
-    const execute = async (action: ActionAdapter) => {
-      const credential = await this.service.getCredential(account.id, app);
-      assertCurrent();
-      assertConnection();
-      this.service.authorize(profileId, app, account.id);
-      this.service.assertActionScopes(account.id, app, action.requiredScopes);
-      return action.execute(credential, values, this.env);
-    };
-    const mayReturn = () => {
+    const assertAccess = () => {
       assertCurrent();
       assertConnection();
       this.service.authorize(profileId, app, account.id);
       this.service.assertActionScopes(account.id, app, adapter.requiredScopes);
     };
+    const execute = async () => {
+      const credential = await this.service.getCredential(account.id, app);
+      assertAccess();
+      return adapter.execute(credential, values, this.env, assertAccess);
+    };
     if (adapter.definition.kind === 'read') {
-      const result = await execute(adapter);
-      mayReturn();
+      const result = await execute();
+      assertAccess();
       return { result };
     }
     if (confirmed !== true) throw new ProviderError('Explicit confirmation is required before sending or changing Google content.', 409);
@@ -105,7 +102,7 @@ export class WorkspacePipeline {
     this.store.writeSetting(key, receipt);
     this.active.add(key);
     try {
-      const result = await execute(adapter);
+      const result = await execute();
       receipt.status = 'succeeded';
       receipt.finishedAt = new Date().toISOString();
       receipt.result = result;
@@ -121,7 +118,7 @@ export class WorkspacePipeline {
     } finally {
       this.active.delete(key);
     }
-    mayReturn();
+    assertAccess();
     return { result: receipt.result!, receipt: publicReceipt(receipt) };
   }
 }
